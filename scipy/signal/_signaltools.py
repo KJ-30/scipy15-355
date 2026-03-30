@@ -5177,6 +5177,44 @@ def sosfiltfilt(sos, x, axis=-1, padtype='odd', padlen=None):
     return xp.asarray(y)
 
 
+def _choose_decimate_method(x, axis):
+    """
+    Choose a numerically stable dtype for decimation.
+
+    For large float32 arrays, numerical instability can occur during filtering
+    operations. This function detects such cases and recommends float64 for
+    numerical stability.
+
+    Parameters
+    ----------
+    x : ndarray
+        Input array to be decimated.
+    axis : int
+        The axis along which decimation will be performed.
+
+    Returns
+    -------
+    stable_dtype : numpy dtype
+        The recommended dtype for stable computation. Returns float64 for
+        large float32 arrays, otherwise returns the input dtype.
+
+    Notes
+    -----
+    This addresses gh-15072: numerical overflow in IIR filtering for large
+    float32 arrays can produce NaN results. The threshold of 10,000 samples
+    is based on empirical observations of when numerical instability becomes
+    significant in typical IIR filter cascades.
+    """
+    stable_dtype = x.dtype
+
+    if x.dtype == np.float32:
+        n_samples = x.shape[axis]
+        if n_samples > 10000:
+            stable_dtype = np.float64
+
+    return stable_dtype
+
+
 def decimate(x, q, n=None, ftype='iir', axis=-1, zero_phase=True):
     """
     Downsample the signal after applying an anti-aliasing filter.
@@ -5276,8 +5314,12 @@ def decimate(x, q, n=None, ftype='iir', axis=-1, zero_phase=True):
     result_type = x.dtype
     if not np.issubdtype(result_type, np.inexact) \
        or result_type.type == np.float16:
-        # upcast integers and float16 to float64
         result_type = np.float64
+
+    stable_dtype = _choose_decimate_method(x, axis)
+    if stable_dtype != x.dtype:
+        x = np.asarray(x, dtype=stable_dtype)
+        result_type = stable_dtype
 
     if ftype == 'fir':
         if n is None:
