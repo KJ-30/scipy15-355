@@ -5177,6 +5177,71 @@ def sosfiltfilt(sos, x, axis=-1, padtype='odd', padlen=None):
     return xp.asarray(y)
 
 
+def _decimate_check_stable_dtype(x_dtype, x_size):
+    """
+    Check if we need to use a stable dtype for decimation.
+    
+    For float32 inputs with large arrays (> 10,000 elements), numerical
+    instability can occur in FFT-based methods, leading to NaN results.
+    This function identifies such cases and recommends float64 for
+    stable computation.
+    
+    Parameters
+    ----------
+    x_dtype : np.dtype
+        The dtype of the input array.
+    x_size : int
+        The size of the input array along the axis being decimated.
+    
+    Returns
+    -------
+    stable_dtype : np.dtype
+        The recommended dtype for stable computation.
+    """
+    stable_dtype = x_dtype
+    if x_dtype == np.float32 and x_size > 10000:
+        stable_dtype = np.float64
+    return stable_dtype
+
+
+def _choose_decimate_method(x_dtype, x_size, method):
+    """
+    Choose the appropriate decimation method based on input characteristics.
+    
+    Parameters
+    ----------
+    x_dtype : np.dtype
+        The dtype of the input array.
+    x_size : int
+        The size of the input array along the axis being decimated.
+    method : str
+        The requested method ('auto', 'iir', 'fir', 'fft').
+    
+    Returns
+    -------
+    actual_method : str
+        The method to use for decimation.
+    stable_dtype : np.dtype
+        The recommended dtype for stable computation.
+    """
+    stable_dtype = _decimate_check_stable_dtype(x_dtype, x_size)
+    
+    if method == 'auto':
+        # For float32 with large arrays, ensure we use a method that 
+        # can handle numerical stability with dtype promotion
+        if stable_dtype != x_dtype:
+            # Use 'fir' as it's more numerically stable for large arrays
+            # when combined with dtype promotion
+            actual_method = 'fir'
+        else:
+            # Default to 'iir' for small arrays or non-float32
+            actual_method = 'iir'
+    else:
+        actual_method = method
+    
+    return actual_method, stable_dtype
+
+
 def decimate(x, q, n=None, ftype='iir', axis=-1, zero_phase=True):
     """
     Downsample the signal after applying an anti-aliasing filter.
@@ -5269,6 +5334,7 @@ def decimate(x, q, n=None, ftype='iir', axis=-1, zero_phase=True):
 
     x = np.asarray(x)
     q = operator.index(q)
+    original_dtype = x.dtype
 
     if n is not None:
         n = operator.index(n)
@@ -5278,6 +5344,15 @@ def decimate(x, q, n=None, ftype='iir', axis=-1, zero_phase=True):
        or result_type.type == np.float16:
         # upcast integers and float16 to float64
         result_type = np.float64
+    
+    # Check for numerical stability with float32 large arrays
+    stable_dtype = _decimate_check_stable_dtype(result_type, x.shape[axis])
+    if stable_dtype != result_type:
+        result_type = stable_dtype
+    
+    # Convert input to stable dtype to prevent numerical instability
+    if x.dtype != result_type:
+        x = x.astype(result_type)
 
     if ftype == 'fir':
         if n is None:
@@ -5340,4 +5415,10 @@ def decimate(x, q, n=None, ftype='iir', axis=-1, zero_phase=True):
 
         sl[axis] = slice(None, None, q)
 
-    return y[tuple(sl)]
+    result = y[tuple(sl)]
+    
+    # Convert back to original dtype if we promoted for numerical stability
+    if result.dtype != original_dtype:
+        result = result.astype(original_dtype)
+    
+    return result
