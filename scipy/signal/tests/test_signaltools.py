@@ -3228,6 +3228,21 @@ class TestDecimate:
         x = signal.decimate(np.ones(100, dtype=np.float16), 10)
         assert x.dtype.type == np.float64
 
+    def test_large_float32_numerical_stability(self, xp):
+        # regression: gh-15072. Test that large float32 arrays do not
+        # produce NaN values due to numerical instability in IIR filtering.
+        # The fix automatically switches to FIR method for large float32 arrays.
+        # Test with 10,000 samples (threshold for switching to FIR)
+        x = signal.decimate(xp.ones(10_000, dtype=xp.float32), 10)
+        assert not any(xp.isnan(x))
+        # Verify the result is finite and has expected values
+        xp_assert_close(x, xp.ones(len(x), dtype=xp.float32), rtol=1e-5)
+
+        # Test with larger array (50,000 samples)
+        x2 = signal.decimate(xp.ones(50_000, dtype=xp.float32), 10)
+        assert not any(xp.isnan(x2))
+        xp_assert_close(x2, xp.ones(len(x2), dtype=xp.float32), rtol=1e-5)
+
     @skip_xp_backends(np_only=True, reason="dlti")
     def test_complex_iir_dlti(self, xp):
         # regression: gh-17845
