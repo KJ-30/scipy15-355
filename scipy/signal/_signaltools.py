@@ -5177,6 +5177,55 @@ def sosfiltfilt(sos, x, axis=-1, padtype='odd', padlen=None):
     return xp.asarray(y)
 
 
+def _choose_decimate_method(x, q, axis=-1):
+    """
+    Choose the appropriate decimation method based on input characteristics.
+
+    For large float32 arrays, numerical stability issues can occur with the
+    default IIR filtering approach. This function detects such cases and
+    recommends using FIR filtering with polyphase resampling for better
+    numerical stability.
+
+    Parameters
+    ----------
+    x : ndarray
+        The input signal array.
+    q : int
+        The downsampling factor.
+    axis : int, optional
+        The axis along which to decimate.
+
+    Returns
+    -------
+    stable_ftype : str
+        The recommended filter type ('fir' or 'iir') for numerical stability.
+    stable_dtype : dtype
+        The recommended dtype for computation.
+    """
+    x = np.asarray(x)
+    axis = axis % x.ndim
+    n_samples = x.shape[axis]
+
+    # Check if input is float32 and array is large enough to cause issues
+    is_float32 = x.dtype == np.float32
+    is_large_array = n_samples > 10000
+
+    # For large float32 arrays, use FIR method for better numerical stability
+    if is_float32 and is_large_array:
+        stable_ftype = 'fir'
+        # Keep float32 for computation to avoid unnecessary upcasting
+        stable_dtype = np.float32
+    else:
+        stable_ftype = 'iir'
+        # For other types, use the original dtype or float64
+        if not np.issubdtype(x.dtype, np.inexact) or x.dtype == np.float16:
+            stable_dtype = np.float64
+        else:
+            stable_dtype = x.dtype
+
+    return stable_ftype, stable_dtype
+
+
 def decimate(x, q, n=None, ftype='iir', axis=-1, zero_phase=True):
     """
     Downsample the signal after applying an anti-aliasing filter.
@@ -5278,6 +5327,14 @@ def decimate(x, q, n=None, ftype='iir', axis=-1, zero_phase=True):
        or result_type.type == np.float16:
         # upcast integers and float16 to float64
         result_type = np.float64
+
+    # Check for numerical stability with large float32 arrays
+    # and switch to FIR method if needed
+    if ftype == 'iir':
+        stable_ftype, stable_dtype = _choose_decimate_method(x, q, axis=axis)
+        if stable_ftype == 'fir':
+            ftype = 'fir'
+            result_type = stable_dtype
 
     if ftype == 'fir':
         if n is None:
