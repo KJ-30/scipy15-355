@@ -3223,6 +3223,43 @@ class TestDecimate:
         x = signal.decimate(xp.ones(10_000, dtype=xp.float32), 10)
         assert not any(xp.isnan(x))
 
+    def test_long_float32_iir_stability(self, xp):
+        # regression: gh-15072. Extended test for numerical stability
+        # with large float32 arrays using IIR filtering
+        n_samples = 50_000
+        q = 10
+
+        x_f32 = xp.ones(n_samples, dtype=xp.float32)
+        y_f32 = signal.decimate(x_f32, q, ftype='iir')
+
+        assert not any(xp.isnan(y_f32))
+        assert y_f32.dtype == xp.float64
+
+        x_f64 = xp.ones(n_samples, dtype=xp.float64)
+        y_f64 = signal.decimate(x_f64, q, ftype='iir')
+
+        xp_assert_close(y_f32, y_f64, rtol=1e-5)
+
+    def test_long_float32_fir_stability(self, xp):
+        # regression: gh-15072. Test FIR filtering with large float32 arrays
+        n_samples = 50_000
+        q = 10
+
+        x_f32 = xp.ones(n_samples, dtype=xp.float32)
+        y_f32 = signal.decimate(x_f32, q, ftype='fir')
+
+        assert not any(xp.isnan(y_f32))
+
+    def test_float32_small_array_no_upcast(self, xp):
+        # Small float32 arrays should not be upcast to float64
+        n_samples = 1000
+        q = 2
+
+        x = xp.ones(n_samples, dtype=xp.float32)
+        y = signal.decimate(x, q, ftype='iir')
+
+        assert y.dtype == xp.float32
+
     def test_float16_upcast(self):
         # float16 must be upcast to float64
         x = signal.decimate(np.ones(100, dtype=np.float16), 10)
