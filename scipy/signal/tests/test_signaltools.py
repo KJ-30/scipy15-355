@@ -3223,6 +3223,28 @@ class TestDecimate:
         x = signal.decimate(xp.ones(10_000, dtype=xp.float32), 10)
         assert not any(xp.isnan(x))
 
+    def test_large_float32_nan_regression(self, xp):
+        # Additional regression test for gh-15072: Larger float32 arrays
+        # should not return NaN values. Test with 20,000 elements
+        # which is well above the 10,000 threshold for stability issues.
+        x = signal.decimate(xp.ones(20_000, dtype=xp.float32), 10)
+        assert not any(xp.isnan(x))
+        # Verify dtype is preserved as float32
+        assert x.dtype == xp.float32
+        
+        # Test with random data (more realistic use case)
+        rng = np.random.default_rng(42)
+        x_rand = xp.asarray(rng.standard_normal(20_000), dtype=xp.float32)
+        y_rand = signal.decimate(x_rand, 2, ftype='fir')
+        assert not any(xp.isnan(y_rand))
+        assert y_rand.dtype == xp.float32
+        
+        # Verify float64 behavior is unchanged
+        x64 = xp.ones(20_000, dtype=xp.float64)
+        y64 = signal.decimate(x64, 10)
+        assert not any(xp.isnan(y64))
+        assert y64.dtype == xp.float64
+
     def test_float16_upcast(self):
         # float16 must be upcast to float64
         x = signal.decimate(np.ones(100, dtype=np.float16), 10)
